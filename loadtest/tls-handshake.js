@@ -8,9 +8,13 @@ import { check } from "k6";
 
 const BASE = __ENV.BASE_URL || "https://localhost:8443";
 
+// Fixed arrival rate (100 new connections/s) instead of "as fast as possible": we measure handshake latency, not
+// throughput. Unthrottled runs (~500 new connections/s, four in a row) once ended in waves of connection resets
+// with nothing in Traefik's logs, most likely the k3d load balancer running out of ephemeral ports (TIME_WAIT).
 export const options = {
-  vus: 10,
-  duration: "20s",
+  scenarios: {
+    handshakes: { executor: "constant-arrival-rate", rate: 100, timeUnit: "1s", duration: "20s", preAllocatedVUs: 20, maxVUs: 50 },
+  },
   noConnectionReuse: true,
   insecureSkipTLSVerify: true,
   summaryTrendStats: ["avg", "med", "p(95)", "max"],

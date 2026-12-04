@@ -31,8 +31,8 @@ tools() { docker run --rm --network host --cap-add NET_ADMIN --cap-add NET_RAW -
 handshake() { tools sh -c 'timeout 10 openssl s_client -brief -connect localhost:8443 -servername localhost -CAfile /tls/ca.crt -verify_return_error "$@" </dev/null 2>&1' _ "$@"; }
 group_of() { sed -n -e 's/.*Negotiated TLS1.3 group: *\([A-Za-z0-9]*\).*/\1/p' -e 's/.*Peer Temp Key: *\([A-Za-z0-9]*\).*/\1/p' | head -1; }
 wait_group() { for _ in $(seq 1 40); do [ "$(handshake | group_of)" = "$1" ] && return 0; sleep 2; done; return 1; }
-server_classic() { kubectl apply -f "$CLASSIC" >/dev/null; wait_group X25519 || fail "Traefik did not apply the classic-only TLSOption"; }
-server_default() { kubectl delete -f "$CLASSIC" --ignore-not-found >/dev/null; wait_group X25519MLKEM768 || fail "Traefik did not return to its post-quantum defaults"; }
+server_classic() { kubectl apply -f "$CLASSIC" >/dev/null; wait_group X25519 || fail "Traefik did not apply the classic-only TLSOption"; sleep 5; }
+server_default() { kubectl delete -f "$CLASSIC" --ignore-not-found >/dev/null; wait_group X25519MLKEM768 || fail "Traefik did not return to its post-quantum defaults"; sleep 5; }
 gname() { sed -e 's/\b4588\b/X25519MLKEM768/g' -e 's/\b4587\b/SecP256r1MLKEM768/g' -e 's/\b4589\b/SecP384r1MLKEM1024/g' \
               -e 's/\b29\b/X25519/g' -e 's/\b23\b/P-256/g' -e 's/\b24\b/P-384/g' -e 's/,/ + /g'; }
 # Key-share groups in the first ClientHello of a capture.
@@ -82,7 +82,7 @@ k6run() {
   docker run --rm --network host -e GODEBUG="$2" -e RUN="$1" -v "$REPO_ROOT/loadtest:/scripts:ro" -v "$OUT:/out" \
     "$K6_IMAGE" run --quiet /scripts/tls-handshake.js >/dev/null || fail "k6 run $1 failed"
   jq -r '.metrics | [ (.http_req_tls_handshaking.values.med*100|round/100), (.http_req_tls_handshaking.values["p(95)"]*100|round/100),
-         (.http_reqs.values.rate|round), (.http_req_failed.values.rate*10000|round/100) ] | @tsv' "$OUT/$1.json"
+         .http_reqs.values.count, (.http_req_failed.values.rate*10000|round/100) ] | @tsv' "$OUT/$1.json"
 }
 # Capture the first ClientHellos k6 sends during a run (BPF: TLS record type 22, handshake type 1).
 cap_start() { docker run -d --name pqcap --network host --cap-add NET_RAW -v "$OUT:/out" "$TOOLS" \
@@ -158,8 +158,8 @@ note "Recovery" "defaults restored, alert resolved"
 {
   echo "## Slice 10: post-quantum TLS on the entry point"
   echo "| Check | Result |"; echo "|---|---|"; printf '%s\n' "${results[@]}"
-  echo; echo "### k6: 10 users, 20 s, a new TLS connection per request (no delay added)"
-  echo "| Server | Client | Group | TLS handshake median | p95 | req/s | failed |"
+  echo; echo "### k6: 100 new TLS connections per second for 20 s (no delay added)"
+  echo "| Server | Client | Group | TLS handshake median | p95 | requests | failed |"
   echo "|---|---|---|---|---|---|---|"; printf '%s\n' "${perf[@]}"
   if [ ${#lat[@]} -gt 0 ]; then
     echo; echo "### Handshake time with 50 ms RTT added (curl, median of 15 new connections)"
