@@ -1,0 +1,44 @@
+# HTTPS on the same entry point (Traefik websecure, published on localhost:8443). Same routes and priorities as
+# k8s/ingress.yaml; the HTTP ingresses stay so the existing tests keep working on :8080.
+# Key exchange: Traefik uses Go's TLS defaults, which put the hybrid post-quantum group X25519MLKEM768 first for
+# TLS 1.3 clients that offer it and fall back to X25519 / P-256 for the others. Nothing to configure, which is
+# exactly why the CI test and the alert exist: they catch anyone who "hardens" curvePreferences and drops it.
+# Certificate: ECDSA P-256 from a local lab CA (scripts/tls-up.sh). Authentication stays classical; see
+# docs/CRYPTO-INVENTORY.md.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api-tls
+  namespace: ha
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.priority: "100"
+spec:
+  ingressClassName: traefik
+  tls: [{ secretName: ha-tls }]
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: api, port: { number: 8000 } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-tls
+  namespace: ha
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.priority: "1"
+spec:
+  ingressClassName: traefik
+  tls: [{ secretName: ha-tls }]
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: frontend, port: { number: 8080 } } }

@@ -34,9 +34,10 @@ jobs:
           docker build -q -t ha-storage/api:local app/api
           docker build -q -t ha-storage/frontend:local app/frontend
           docker build -q -t ha-storage/aiops-detector:local aiops
+          docker build -q -t ha-storage/pq-probe:local tls/pq-probe
       - name: Trivy — images (fail on fixable CRITICAL vulnerabilities)
         run: |
-          for img in ha-storage/api:local ha-storage/frontend:local ha-storage/aiops-detector:local; do
+          for img in ha-storage/api:local ha-storage/frontend:local ha-storage/aiops-detector:local ha-storage/pq-probe:local; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY" \
               image --quiet --exit-code 1 --severity CRITICAL --ignore-unfixed "$img"
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY" \
@@ -47,6 +48,7 @@ jobs:
           docker run --rm -v "$PWD:/src" "$TRIVY" config --quiet --exit-code 1 --severity HIGH,CRITICAL \
             --ignorefile /src/.trivyignore /src/k8s
           docker run --rm -v "$PWD:/src" "$TRIVY" config --quiet --exit-code 1 --severity HIGH,CRITICAL             --ignorefile /src/.trivyignore /src/backup
+          docker run --rm -v "$PWD:/src" "$TRIVY" config --quiet --exit-code 1 --severity HIGH,CRITICAL             --ignorefile /src/.trivyignore /src/tls
 
   aiops-tests:
     name: Anomaly detector unit tests
@@ -172,4 +174,38 @@ jobs:
           kubectl -n argocd get application ha-storage -o yaml | sed -n '/status:/,$p' | head -60 || true
           kubectl -n falco get pods -o wide || true
           kubectl -n falco logs -l app.kubernetes.io/name=falco -c falco --tail=60 || true
+          kubectl get pods -A -o wide || true
+
+  pq-tls:
+    name: Slice 10 — post-quantum TLS entry point (hybrid ML-KEM, wire cost, downgrade alert)
+    needs: [api-tests, storage-smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && docker image prune -af >/dev/null
+      - name: Storage + platform
+        run: bash scripts/storage-up.sh && bash scripts/storage-mount.sh && bash scripts/cluster-up.sh
+      - name: Observability stack (for the probe metric and the alert)
+        run: bash scripts/observability-up.sh
+      - name: HTTPS on Traefik + post-quantum probe
+        run: bash scripts/tls-up.sh
+      - name: Post-quantum TLS test (gate, fallback, ClientHello capture, k6 A/B, HelloRetryRequest, downgrade alert)
+        run: bash scripts/pq-tls-test.sh
+      - name: Keep the capture and the measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pq-tls-results
+          path: pq-results/
+          if-no-files-found: ignore
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl -n kube-system logs deploy/traefik --tail=80 || true
+          kubectl -n kube-system get deploy traefik -o jsonpath='{.spec.template.spec.containers[0].image}'; echo
+          kubectl get ingress -A || true
+          kubectl get tlsoptions.traefik.io -A || true
+          kubectl -n monitoring logs deploy/pq-probe --tail=40 || true
           kubectl get pods -A -o wide || true

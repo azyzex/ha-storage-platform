@@ -5,6 +5,9 @@
 source "$(dirname "$0")/lib.sh"
 CLUSTER=ha
 K3D_VERSION=v5.8.3
+# k3s v1.36.7 bundles Traefik v3.7.19, built with a Go release that offers the hybrid post-quantum key exchange
+# X25519MLKEM768 by default. The previous k3d default (k3s v1.31.5, Traefik 3.3) could not (Slice 10).
+K3S_IMAGE=${K3S_IMAGE:-rancher/k3s:v1.36.7-k3s1}
 
 mountpoint -q "$MOUNT" || fail "$MOUNT is not mounted — run storage-up.sh and storage-mount.sh first"
 
@@ -18,13 +21,15 @@ command -v kubectl >/dev/null || fail "kubectl not installed"
 SNAPSHOTTER=${K3S_SNAPSHOTTER:-overlayfs}
 
 if ! k3d cluster list "$CLUSTER" >/dev/null 2>&1; then
-  log "Creating k3d cluster '$CLUSTER' (1 server + 2 agents, snapshotter: $SNAPSHOTTER)"
+  log "Creating k3d cluster '$CLUSTER' ($K3S_IMAGE, 1 server + 2 agents, snapshotter: $SNAPSHOTTER)"
   # The 3 k3d nodes share ONE host disk. Default kubelet eviction (nodefs/imagefs < 10-15% free) evicts pods
   # on a busy single machine (CI runner, Codespace) long before space really runs out, so set explicit,
   # lab-appropriate thresholds.
   k3d cluster create "$CLUSTER" \
+    --image "$K3S_IMAGE" \
     --agents 2 \
     --port "8080:80@loadbalancer" \
+    --port "8443:443@loadbalancer" \
     --volume "$MOUNT:$MOUNT@all" \
     --k3s-arg "--kubelet-arg=eviction-hard=memory.available<200Mi,nodefs.available<3%,imagefs.available<3%@server:*;agent:*" \
     --k3s-arg "--kubelet-arg=eviction-minimum-reclaim=nodefs.available=500Mi,imagefs.available=500Mi@server:*;agent:*" \

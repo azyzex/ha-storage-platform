@@ -1,0 +1,12 @@
+# NOT part of the deployment: the "bad change" used by scripts/pq-tls-test.sh.
+# A TLSOption named "default" replaces Traefik's default TLS settings for every router. Listing curves by hand
+# replaces Go's defaults, so this realistic-looking hardening silently removes post-quantum key exchange.
+# Traefik logs a warning for it, the CI test measures its effect, and the PostQuantumDowngrade alert fires.
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata:
+  name: default
+  namespace: kube-system
+spec:
+  minVersion: VersionTLS12
+  curvePreferences: [X25519, CurveP256]

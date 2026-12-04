@@ -1,0 +1,81 @@
+# Continuous check of the entry point's key exchange, scraped by Prometheus. A downgrade to classical key
+# exchange (someone edits the TLS options, an upgrade changes defaults) becomes an alert instead of going unnoticed.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pq-probe
+  namespace: monitoring
+  labels: { app: pq-probe }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: pq-probe } }
+  template:
+    metadata: { labels: { app: pq-probe } }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: probe
+          image: ha-storage/pq-probe:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: TARGET, value: "traefik.kube-system.svc.cluster.local:443" }
+            - { name: SNI, value: "localhost" }
+            - { name: INTERVAL, value: "15" }
+          ports: [{ containerPort: 9101, name: metrics }]
+          readinessProbe: { httpGet: { path: /metrics.prom, port: metrics }, periodSeconds: 10 }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: pq-probe, namespace: monitoring, labels: { app: pq-probe } }
+spec:
+  selector: { app: pq-probe }
+  ports: [{ name: metrics, port: 9101, targetPort: metrics }]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: { name: pq-probe, namespace: monitoring }
+spec:
+  selector: { matchLabels: { app: pq-probe } }
+  endpoints: [{ port: metrics, path: /metrics.prom, interval: 15s }]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: { name: pq-tls, namespace: monitoring }
+spec:
+  groups:
+    - name: pq-tls
+      rules:
+        - alert: PostQuantumDowngrade
+          expr: max by (endpoint) (tls_kex_post_quantum) == 0 and max by (endpoint) (tls_probe_success) == 1
+          for: 30s
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $labels.endpoint }} negotiated a classical key exchange (no ML-KEM hybrid)"
+            description: >-
+              Clients that support X25519MLKEM768 are being served X25519 / P-256 only, so recorded traffic could
+              be decrypted later by a quantum computer (harvest now, decrypt later). Usually a TLSOption with a
+              hand-written curvePreferences list. Check tls_probe_info for the negotiated group.
+        - alert: TlsProbeFailing
+          expr: max by (endpoint) (tls_probe_success) == 0
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: "TLS handshake with {{ $labels.endpoint }} fails"
+        - alert: TlsProbeStale
+          expr: time() - max(tls_probe_last_run_timestamp_seconds) > 120 or absent(tls_probe_last_run_timestamp_seconds)
+          for: 2m
+          labels: { severity: warning }
+          annotations:
+            summary: "The post-quantum TLS probe stopped reporting"

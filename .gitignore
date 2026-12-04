@@ -6,3 +6,5 @@ dist/
 .env
 *.log
 kubeconfig*
+.tls/
+pq-results/
