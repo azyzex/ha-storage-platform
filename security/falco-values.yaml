@@ -2,6 +2,11 @@
 # k3s keeps containerd's socket under /run/k3s, so point the container metadata collector there.
 driver:
   kind: modern_ebpf
+  # On the k3s 1.36 nodes the eBPF ring buffers count against the pod's memory: with the defaults (8 MB per
+  # buffer, one buffer per 2 CPUs) Falco was OOMKilled 1 s after start at a 512 Mi limit. A lab node needs far less.
+  modernEbpf:
+    bufSizePreset: 2        # 2 MB per ring buffer (default preset 4 = 8 MB)
+    cpusForEachBuffer: 4
 
 collectors:
   docker: { enabled: false }
@@ -23,7 +28,7 @@ falco:
 
 resources:
   requests: { cpu: 50m, memory: 128Mi }
-  limits: { memory: 512Mi }
+  limits: { memory: 1Gi }
 
 # Platform-specific rule: our images never need an interactive shell at runtime, so any shell started inside
 # a container of the "ha" namespace is suspicious (kubectl exec by a human, or an attacker after an RCE).
