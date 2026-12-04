@@ -7,3 +7,6 @@ python-multipart==0.0.34
 psycopg[binary]==3.3.9
 psycopg-pool==3.3.3
 prometheus-fastapi-instrumentator==8.1.0
+# Transitive, pinned 2026-12-04: opentelemetry-api 1.46.0 (released that day) changed get_logger(), and FastAPI
+# 0.165's built-in telemetry crashed every request with a TypeError. Found by CI; pinned to the last good release.
+opentelemetry-api==1.45.3
