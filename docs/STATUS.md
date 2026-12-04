@@ -3,8 +3,8 @@
 Read this first when resuming. Newest entries at the top.
 
 ## Current state
-- Slices 0–8 ✅ + Argo CD ✅ + Falco ✅ (all in CI) · Slice 9 (Codespaces) being tested live
-- Repo: local `C:\Users\AZYZ\Desktop\projects\ha-storage-platform` → GitHub `azyzex/ha-storage-platform` (private)
+- Slices 0–9 ✅ + Argo CD ✅ + Falco ✅ · **Slice 10 (post-quantum TLS) ✅ in CI (run 47376926355)** · Kubernetes now k3s v1.36.7 (Falco re-check pending)
+- Repo: local `C:\Users\AZYZ\Desktop\projects\ha-storage-platform` → GitHub `azyzex/ha-storage-platform` (public)
 - Runs on: GitHub Actions (tests). Codespaces later (needs `gh auth refresh -h github.com -s codespace`, a browser step Aziz must do).
 - Aziz's PC has no Docker/WSL → nothing runs locally.
 
@@ -15,6 +15,7 @@ Read this first when resuming. Newest entries at the top.
 4. Confirm real months for the pentest + DiffServ projects on the CV (currently estimates: Oct 2026 / Nov 2026).
 
 ## Log
+- 2026-12-04 — **Slice 10: post-quantum TLS on the entry point, PASSED first run (47376926355).** k3s v1.31.5 → v1.36.7 (Traefik 3.3 → 3.7.19; 3.3 was built with a Go release without ML-KEM). HTTPS on :8443 with a lab CA. Modern client gets TLS 1.3 + X25519MLKEM768, classical-only clients still connect. ClientHello 1,533 vs 299 bytes; handshake 55.7 vs 55.3 ms at 50 ms RTT; HelloRetryRequest 103.6 vs 53.1 ms; k6 differences within noise; PostQuantumDowngrade fired 61 s after a classic-only TLSOption. Same run: Trivy flagged the CI-only tools image (root) → excluded with a reason; Falco 0.45.2 crash-loops on the k3s 1.36 nodes (same kernel/Falco as the last green run, so the upgrade is the trigger) → pinned chart 9.2.2 and added diagnostics. See docs/CRYPTO-INVENTORY.md.
 - 2026-11-23 — **Slice 9 (Codespaces) done + ALL GREEN (run 45090911082).** `make up` + every test passed live in a 4-core Codespace. Fixed on the way: /tmp default ACL blocked non-root pods (strip ACLs on Docker's data dir); SSH sessions lack GITHUB_TOKEN (read the Codespaces shared env file). Real screenshots in `docs/img/`.
 - 2026-11-23 — **Bug: dashboard said 3/3 bricks with a node down.** `volume status` omits a disconnected peer's bricks, so the exporter kept the stale value 1. Exporter now judges every brick listed by `volume info`; the observability test requires GlusterBrickDown to fire.
 - 2026-11-23 — **Bug: restarted node's brick never came back** (found by load + chaos with new heal diagnostics: Online N, 2,000+ entries pending). Stale brick PID file + PID reuse in the new container made glusterd think the brick was running. Entrypoint clears stale PID files and force-starts a brick still offline 25 s after start. Load after fix: 11,482 req, 0.01 % failed, p95 0.71 s, HPA 2→6, full heal.

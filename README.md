@@ -50,6 +50,9 @@ flowchart TB
 | 40 concurrent users + a storage node killed for 25 s | **11,482 requests, 0.01 % failed (~1 request), p95 0.71 s**; autoscaler **2 → 6 API pods**; the restarted node rejoins and fully heals |
 | Manual changes to the cluster (deleted NetworkPolicy, scaled Deployment, disabled read-only filesystem) | **reverted by Argo CD in 2-4 s** |
 | Shell opened inside an API container | **detected by Falco** instantly, pod identified |
+| HTTPS entry point (Traefik 3.7) | modern clients get **TLS 1.3 + hybrid post-quantum key exchange (X25519MLKEM768)**; classical-only clients still connect; checked on every CI run |
+| Post-quantum cost, measured | ClientHello **1,533 vs 299 bytes** (2 TCP segments vs 1); handshake **55.7 vs 55.3 ms** with a 50 ms RTT, so no measurable delay; a missing key share costs a **HelloRetryRequest: 103.6 vs 53.1 ms** |
+| Someone "hardens" the TLS options and drops post-quantum | `PostQuantumDowngrade` alert fires in **61 s**, resolves when reverted |
 | Trivy / gitleaks gates | caught real CVEs (CRITICAL in nginx base image, HIGH in python-multipart / starlette), fixed before merge; no secrets in history |
 
 *Lab scale: all nodes are containers on one cloud machine. It demonstrates replication, failover, self-healing and the operations around them, not a multi-region production system.*
@@ -79,13 +82,14 @@ flowchart TB
 | Load | k6 + chaos (node killed under load) |
 | GitOps | Argo CD: Git is the source of truth; manual changes are reverted automatically |
 | Runtime security | Falco (eBPF) with a custom rule for shells spawned inside app containers, Falcosidekick → Alertmanager |
+| Post-quantum TLS | Traefik (Go TLS) with X25519MLKEM768, lab CA, OpenSSL 3.5 probe → Prometheus alert, tshark capture, k6 A/B, netem ([crypto inventory](docs/CRYPTO-INVENTORY.md)) |
 
 ## Run it (GitHub Codespaces)
 
 1. **Code → Codespaces → Create codespace** (4-core / 16 GB machine; setup installs everything).
 2. `make up` (about 10 minutes the first time)
-3. Open the forwarded port **8080**: web app at `/`, Grafana at `/grafana` (`make password`).
-4. `make demo`: narrated failure demo · `make test` · `make drill` · `make load` · `make down`
+3. Open the forwarded port **8080**: web app at `/`, Grafana at `/grafana` (`make password`). HTTPS (post-quantum) on **8443**.
+4. `make demo`: narrated failure demo · `make test` · `make drill` · `make load` · `make pq-test` · `make down`
 
 ## Docs
-[`docs/PLAN.md`](docs/PLAN.md): plan and design decisions · [`docs/STATUS.md`](docs/STATUS.md): progress log, including every bug the tests found · [`docs/INTERVIEW.md`](docs/INTERVIEW.md): how each part works, in plain words
+[`docs/PLAN.md`](docs/PLAN.md): plan and design decisions · [`docs/STATUS.md`](docs/STATUS.md): progress log, including every bug the tests found · [`docs/INTERVIEW.md`](docs/INTERVIEW.md): how each part works, in plain words · [`docs/CRYPTO-INVENTORY.md`](docs/CRYPTO-INVENTORY.md): every link, what protects it, what is post-quantum
