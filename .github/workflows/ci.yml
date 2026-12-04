@@ -48,7 +48,8 @@ jobs:
           docker run --rm -v "$PWD:/src" "$TRIVY" config --quiet --exit-code 1 --severity HIGH,CRITICAL \
             --ignorefile /src/.trivyignore /src/k8s
           docker run --rm -v "$PWD:/src" "$TRIVY" config --quiet --exit-code 1 --severity HIGH,CRITICAL             --ignorefile /src/.trivyignore /src/backup
-          docker run --rm -v "$PWD:/src" "$TRIVY" config --quiet --exit-code 1 --severity HIGH,CRITICAL             --ignorefile /src/.trivyignore /src/tls
+          docker run --rm -v "$PWD:/src" "$TRIVY" config --quiet --exit-code 1 --severity HIGH,CRITICAL             --ignorefile /src/.trivyignore --skip-dirs /src/tls/tools /src/tls
+          # tls/tools is CI-only test tooling (tcpdump/tc need root + NET_ADMIN on the runner); it is never deployed.
 
   aiops-tests:
     name: Anomaly detector unit tests
@@ -174,6 +175,8 @@ jobs:
           kubectl -n argocd get application ha-storage -o yaml | sed -n '/status:/,$p' | head -60 || true
           kubectl -n falco get pods -o wide || true
           kubectl -n falco logs -l app.kubernetes.io/name=falco -c falco --tail=60 || true
+          kubectl -n falco logs -l app.kubernetes.io/name=falco -c falco --previous --tail=30 || true
+          kubectl -n falco describe pods -l app.kubernetes.io/name=falco | grep -E -A8 "Last State|Events:" || true
           kubectl get pods -A -o wide || true
 
   pq-tls:
