@@ -28,7 +28,19 @@ docker run --rm "$TOOLS" openssl version
 # Tools run on the host network: localhost:8443 is the k3d load balancer in front of Traefik.
 tools() { docker run --rm --network host --cap-add NET_ADMIN --cap-add NET_RAW -v "$CERTS:/tls:ro" -v "$OUT:/out" "$TOOLS" "$@"; }
 # One handshake, certificate verified against the lab CA; extra s_client arguments in "$@".
-handshake() { tools sh -c 'timeout 10 openssl s_client -brief -connect localhost:8443 -servername localhost -CAfile /tls/ca.crt -verify_return_error "$@" </dev/null 2>&1' _ "$@"; }
+# Up to 3 attempts: rare connection resets on the k3d load-balancer path were seen (even on HTTP-quiet runs).
+# Every failed attempt is logged with OpenSSL's output and counted in the results, so retries are never hidden.
+handshake1() { tools sh -c 'timeout 10 openssl s_client -brief -connect localhost:8443 -servername localhost -CAfile /tls/ca.crt -verify_return_error "$@" </dev/null 2>&1' _ "$@"; }
+handshake() {
+  local out i
+  for i in 1 2 3; do
+    out=$(handshake1 "$@") || true
+    if grep -q "Protocol version" <<<"$out"; then echo "$out"; return 0; fi
+    { echo "=== $(date -u +%T) attempt $i, args: $*"; echo "$out"; } >> "$OUT/handshake-failures.log"
+    sleep 2
+  done
+  echo "$out"
+}
 group_of() { sed -n -e 's/.*Negotiated TLS1.3 group: *\([A-Za-z0-9]*\).*/\1/p' -e 's/.*Peer Temp Key: *\([A-Za-z0-9]*\).*/\1/p' | head -1; }
 wait_group() { for _ in $(seq 1 40); do [ "$(handshake | group_of)" = "$1" ] && return 0; sleep 2; done; return 1; }
 server_classic() { kubectl apply -f "$CLASSIC" >/dev/null; wait_group X25519 || fail "Traefik did not apply the classic-only TLSOption"; sleep 5; }
@@ -154,6 +166,9 @@ note "Downgrade detected" "PostQuantumDowngrade firing $(( $(date +%s) - t0 )) s
 server_default
 retry 60 3 bash -c '[ "$(alert_count)" = "0" ]' || fail "PostQuantumDowngrade did not resolve"
 note "Recovery" "defaults restored, alert resolved"
+
+fails=$(grep -c '^=== ' "$OUT/handshake-failures.log" 2>/dev/null || true)
+note "Single-handshake retries" "${fails:-0} failed attempt(s) retried over the whole test (OpenSSL output in handshake-failures.log)"
 
 {
   echo "## Slice 10: post-quantum TLS on the entry point"
