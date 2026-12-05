@@ -51,8 +51,8 @@ flowchart TB
 | Manual changes to the cluster (deleted NetworkPolicy, scaled Deployment, disabled read-only filesystem) | **reverted by Argo CD in 2-4 s** |
 | Shell opened inside an API container | **detected by Falco** instantly, pod identified |
 | HTTPS entry point (Traefik 3.7) | modern clients get **TLS 1.3 + hybrid post-quantum key exchange (X25519MLKEM768)**; classical-only clients still connect; checked on every CI run |
-| Post-quantum cost, measured | ClientHello **1,533 vs 299 bytes** (2 TCP segments vs 1); handshake **55.7 vs 55.3 ms** with a 50 ms RTT, so no measurable delay; a missing key share costs a **HelloRetryRequest: 103.6 vs 53.1 ms** |
-| Someone "hardens" the TLS options and drops post-quantum | `PostQuantumDowngrade` alert fires in **61 s**, resolves when reverted |
+| Post-quantum cost, measured | ClientHello **1,533 vs 299 bytes** (2 TCP segments vs 1); **+0.13 ms CPU per handshake** (0.91 vs 0.78 ms), invisible over a network (52.8 vs 52.5 ms at 50 ms RTT); a missing key share costs a **HelloRetryRequest: 103.3 vs 52.7 ms** |
+| Someone "hardens" the TLS options and drops post-quantum | `PostQuantumDowngrade` alert fires in **44-61 s**, resolves when reverted |
 | Trivy / gitleaks gates | caught real CVEs (CRITICAL in nginx base image, HIGH in python-multipart / starlette), fixed before merge; no secrets in history |
 
 *Lab scale: all nodes are containers on one cloud machine. It demonstrates replication, failover, self-healing and the operations around them, not a multi-region production system.*

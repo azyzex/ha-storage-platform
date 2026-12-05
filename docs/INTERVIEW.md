@@ -176,10 +176,11 @@ Signatures only protect the connection at the moment it is made; a future quantu
 
 **What did it cost?**
 - The ClientHello grows from 299 to 1,533 bytes (the ML-KEM share alone is 1,184 bytes), so on a normal 1500-byte MTU it no longer fits one TCP segment.
-- With a 50 ms round trip, the handshake took 55.7 ms hybrid vs 55.3 ms classical: no measurable difference. The k6 runs were within the noise of a shared CI machine.
+- CPU: about 0.13 ms more per handshake (0.91 vs 0.78 ms median over 2,000 new connections), the ML-KEM maths.
+- Over a network that vanishes: 52.8 ms hybrid vs 52.5 ms classical with a 50 ms round trip.
 
 **What is a HelloRetryRequest?**
-In TLS 1.3 the client guesses which group the server will accept and sends its key share up front. If the server supports none of the shares sent, it replies with a HelloRetryRequest and the client starts again: one extra round trip. Measured: 103.6 ms instead of 53.1 ms with a 50 ms RTT. That's why browsers send two key shares (hybrid + X25519).
+In TLS 1.3 the client guesses which group the server will accept and sends its key share up front. If the server supports none of the shares sent, it replies with a HelloRetryRequest and the client starts again: one extra round trip. Measured: 103.3 ms instead of 52.7 ms with a 50 ms RTT. That's why browsers send two key shares (hybrid + X25519).
 
 **Why does the ClientHello size matter for a network engineer?**
 Some middleboxes (old firewalls, load balancers, IDS) expect the whole ClientHello in one packet and drop or reset when it is split across two. That's the real deployment risk of post-quantum TLS, which is why the fallback path is tested too.
@@ -188,7 +189,7 @@ Some middleboxes (old firewalls, load balancers, IDS) expect the whole ClientHel
 tcpdump on the runner and tshark reading the key_share extension: group 4588 (X25519MLKEM768) with a 1,216-byte share next to group 29 (X25519) with 32 bytes. The capture is kept as a CI artifact.
 
 **How do you stop it silently regressing?**
-Traefik uses Go's defaults, which include ML-KEM. The classic mistake is to "harden" TLS by writing a curvePreferences list by hand, which replaces the defaults and drops post-quantum. An in-cluster probe (OpenSSL 3.5) does a handshake every 15 s and exports `tls_kex_post_quantum`; the `PostQuantumDowngrade` alert fired 61 s after the test applied exactly that bad change, and resolved when it was reverted. The CI test also fails the build.
+Traefik uses Go's defaults, which include ML-KEM. The classic mistake is to "harden" TLS by writing a curvePreferences list by hand, which replaces the defaults and drops post-quantum. An in-cluster probe (OpenSSL 3.5) does a handshake every 15 s and exports `tls_kex_post_quantum`; the `PostQuantumDowngrade` alert fired 44-61 s after the test applied exactly that bad change, and resolved when it was reverted. The CI test also fails the build.
 
 **Why did you upgrade Kubernetes for this?**
 k3s 1.31 bundles Traefik 3.3, built with a Go version that predates ML-KEM. k3s 1.36.7 bundles Traefik 3.7.19. Upgrading also took us off an end-of-life Kubernetes release, and the full test suite re-ran on the new version.

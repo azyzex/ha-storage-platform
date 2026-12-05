@@ -33,13 +33,13 @@ at most halves their effective strength, so AES-256 keeps a ~128-bit margin.
 |---|---|---|
 | ClientHello size | **1,533 bytes** (key shares 1,216 + 32 bytes) | **299 bytes** (key share 32 bytes) |
 | TCP segments on a 1500-byte MTU link | 2 (computed: larger than the 1460-byte MSS) | 1 |
-| Handshake time, 50 ms RTT added | 55.7 ms | 55.3 ms |
-| Handshake time, k6, 10 users, no delay | 6.5 ms median | 6.2 ms median (classical client and server) |
+| Handshake time, 50 ms RTT added (curl, median) | 52.8 ms | 52.5 ms |
+| Handshake time, no delay (k6, 2,000 new connections, median / p95) | 0.91 / 1.39 ms | 0.78 / 1.09 ms |
 
-- **No measurable cost:** with a 50 ms round trip, the hybrid handshake took the same time as the classical one
-  (55.7 vs 55.3 ms), and the k6 runs differ by less than the run-to-run noise of a shared CI machine.
+- **The cost is CPU, and it is small:** about **0.13 ms more per handshake** (0.91 vs 0.78 ms median) for the
+  ML-KEM computation. Over a real network that disappears in the round trip: 52.8 vs 52.5 ms with a 50 ms RTT.
 - **The real risk is a HelloRetryRequest:** a client that sends only the hybrid key share to a server that
-  doesn't support it gets a HelloRetryRequest and pays a full extra round trip (**103.6 ms vs 53.1 ms** with a
+  doesn't support it gets a HelloRetryRequest and pays a full extra round trip (**103.3 ms vs 52.7 ms** with a
   50 ms RTT). That is why browsers and OpenSSL 3.5 send two key shares (hybrid + X25519).
 - **The bigger ClientHello** (5× larger, 2 TCP segments) is what breaks badly written middleboxes that expect the
   whole ClientHello in one packet. The test's classical-only clients prove the fallback path still works.
